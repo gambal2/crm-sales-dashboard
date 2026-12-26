@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM Sales Dashboard</title>
+<style>
+  :root { color-scheme: light; --page:#f9f9f9; --card:#fff; --ink:#191919; --muted:#666; --line:#e7e7e7;
+          --won:#257de0; --lost:#f47230; --on-lost:#191919; --good:#006c10; --bad:#c22f30; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --page:#0b0b0b; --card:#191919; --ink:#efefef; --muted:#9c9c9c; --line:#303030;
+            --won:#338ced; --lost:#e76624; --good:#53c556; --bad:#eb6263; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--page); color:var(--ink);
+         font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:1120px; margin:0 auto; }
+  h1 { font-size:28px; line-height:1.2; margin:0 0 4px; }
+  h2 { font-size:16px; margin:0 0 12px; }
+  .muted { color:var(--muted); }
+  .slicers { display:flex; flex-wrap:wrap; gap:16px; margin:20px 0; }
+  .slicers label { font-size:13px; color:var(--muted); }
+  select { display:block; width:220px; margin-top:6px; padding:9px 10px; font:inherit; color:var(--ink);
+           background:var(--card); border:1px solid var(--line); border-radius:6px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:16px; align-items:start; }
+  .side { display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; }
+  .big { font-size:56px; font-weight:600; line-height:1.1; }
+  .delta { font-weight:600; }
+  #pie { display:block; width:100%; max-width:230px; margin:0 auto; }
+  #pie path, #pie circle { stroke:var(--card); stroke-width:2; }
+  #pie text { font-size:15px; font-weight:600; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+  .legend { display:flex; justify-content:center; gap:20px; margin-top:12px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; }
+  .row { display:grid; grid-template-columns:140px minmax(0,1fr); gap:10px; align-items:center; height:24px; }
+  .row .name { text-align:right; white-space:nowrap; }
+  .row .track { display:flex; align-items:center; gap:6px; padding-right:32px; }
+  .row .bar { height:15px; background:var(--won); border-radius:0 4px 4px 0; flex:none; }
+  .row:hover .bar, .row:focus .bar, #pie [tabindex]:hover, #pie [tabindex]:focus { opacity:.8; }
+  summary { cursor:pointer; font-weight:600; }
+  .scroll { overflow-x:auto; margin-top:12px; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { padding:6px 12px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child { text-align:left; }
+  #tip { position:fixed; z-index:9; pointer-events:none; white-space:pre-line; width:max-content; padding:8px 12px; border-radius:6px;
+         background:var(--card); border:1px solid var(--line); box-shadow:0 4px 14px rgba(0,0,0,.18); }
+  @media (max-width:760px) { body { padding:16px; } .grid { grid-template-columns:minmax(0,1fr); }
+    .slicers label, select { width:100%; } .row { grid-template-columns:125px minmax(0,1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>CRM Sales Dashboard</h1>
+  <div class="muted">Quarterly performance by sales agent, <span id="latest"></span></div>
+  <div class="slicers">
+    <label>Regional office<select id="office"></select></label>
+    <label>Manager<select id="manager"></select></label>
+  </div>
+  <div class="grid">
+    <div class="side">
+      <section class="card"><h2>Opportunities won</h2>
+        <div class="big" id="won"></div><div><span class="delta" id="delta"></span> <span class="muted" id="versus"></span></div></section>
+      <section class="card"><h2>Won and lost deals</h2>
+        <svg id="pie" viewBox="0 0 220 220" role="img"></svg><div class="legend" id="legend"></div></section>
+    </div>
+    <section class="card"><h2>Opportunities won by sales agent</h2><div id="agents"></div></section>
+  </div>
+  <details class="card" style="margin-top:16px"><summary>Opportunities won by quarter (table)</summary>
+    <div class="scroll"><table id="table"></table></div></details>
+  <p class="muted">Quarters use the date each deal closed. The first recorded close is 1 March 2017, so 2017-Q1 covers one month only.</p>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<script>
+// quarters: most recent first. agents: won and lost counts in the same order as quarters.
+const DATA = {"quarters": ["2017-Q4", "2017-Q3", "2017-Q2", "2017-Q1"], "agents": [{"agent": "Anna Snelling", "manager": "Dustin Brinkmann", "office": "Central", "won": [57, 55, 71, 25], "lost": [40, 45, 33, 10]}, {"agent": "Boris Faz", "manager": "Rocco Neubert", "office": "East", "won": [34, 31, 29, 7], "lost": [16, 14, 20, 2]}, {"agent": "Cassey Cress", "manager": "Rocco Neubert", "office": "East", "won": [39, 53, 48, 23], "lost": [29, 38, 28, 3]}, {"agent": "Cecily Lampkin", "manager": "Dustin Brinkmann", "office": "Central", "won": [33, 33, 31, 10], "lost": [18, 14, 19, 2]}, {"agent": "Corliss Cosme", "manager": "Cara Losch", "office": "East", "won": [43, 48, 36, 23], "lost": [27, 27, 24, 1]}, {"agent": "Daniell Hammack", "manager": "Rocco Neubert", "office": "East", "won": [27, 29, 47, 11], "lost": [25, 22, 21, 5]}, {"agent": "Darcel Schlecht", "manager": "Melvin Marxen", "office": "Central", "won": [94, 115, 96, 44], "lost": [65, 66, 60, 13]}, {"agent": "Donn Cantrell", "manager": "Rocco Neubert", "office": "East", "won": [37, 58, 44, 19], "lost": [36, 44, 34, 3]}, {"agent": "Elease Gluck", "manager": "Celia Rouche", "office": "West", "won": [23, 20, 26, 11], "lost": [13, 17, 15, 1]}, {"agent": "Garret Kinder", "manager": "Cara Losch", "office": "East", "won": [16, 24, 22, 13], "lost": [19, 10, 16, 3]}, {"agent": "Gladys Colclough", "manager": "Melvin Marxen", "office": "Central", "won": [41, 42, 34, 18], "lost": [37, 25, 31, 4]}, {"agent": "Hayden Neloms", "manager": "Celia Rouche", "office": "West", "won": [32, 29, 36, 10], "lost": [15, 16, 13, 1]}, {"agent": "James Ascencio", "manager": "Summer Sewald", "office": "West", "won": [45, 35, 39, 16], "lost": [22, 22, 25, 2]}, {"agent": "Jonathan Berthelot", "manager": "Melvin Marxen", "office": "Central", "won": [46, 54, 57, 14], "lost": [38, 27, 24, 4]}, {"agent": "Kami Bicknell", "manager": "Summer Sewald", "office": "West", "won": [51, 44, 53, 26], "lost": [28, 33, 33, 4]}, {"agent": "Kary Hendrixson", "manager": "Summer Sewald", "office": "West", "won": [64, 54, 55, 36], "lost": [38, 43, 39, 6]}, {"agent": "Lajuana Vencill", "manager": "Dustin Brinkmann", "office": "Central", "won": [36, 36, 39, 16], "lost": [28, 37, 33, 6]}, {"agent": "Markita Hansen", "manager": "Celia Rouche", "office": "West", "won": [35, 41, 39, 15], "lost": [34, 32, 27, 4]}, {"agent": "Marty Freudenburg", "manager": "Melvin Marxen", "office": "Central", "won": [39, 38, 33, 12], "lost": [32, 19, 18, 3]}, {"agent": "Maureen Marcano", "manager": "Summer Sewald", "office": "West", "won": [37, 48, 42, 22], "lost": [19, 21, 20, 4]}, {"agent": "Moses Frase", "manager": "Dustin Brinkmann", "office": "Central", "won": [36, 35, 43, 15], "lost": [17, 21, 26, 2]}, {"agent": "Niesha Huffines", "manager": "Melvin Marxen", "office": "Central", "won": [23, 39, 31, 12], "lost": [22, 24, 23, 1]}, {"agent": "Reed Clapper", "manager": "Rocco Neubert", "office": "East", "won": [38, 49, 49, 19], "lost": [22, 26, 31, 3]}, {"agent": "Rosalina Dieter", "manager": "Celia Rouche", "office": "West", "won": [21, 21, 21, 9], "lost": [10, 11, 13, 4]}, {"agent": "Rosie Papadopoulos", "manager": "Cara Losch", "office": "East", "won": [21, 23, 26, 8], "lost": [17, 8, 14, 4]}, {"agent": "Versie Hillebrand", "manager": "Dustin Brinkmann", "office": "Central", "won": [51, 47, 52, 26], "lost": [21, 33, 29, 5]}, {"agent": "Vicki Laflamme", "manager": "Celia Rouche", "office": "West", "won": [68, 63, 57, 33], "lost": [39, 39, 45, 3]}, {"agent": "Violet Mclelland", "manager": "Cara Losch", "office": "East", "won": [35, 36, 34, 17], "lost": [22, 23, 21, 5]}, {"agent": "Wilburn Farren", "manager": "Cara Losch", "office": "East", "won": [22, 16, 14, 3], "lost": [11, 6, 5, 2]}, {"agent": "Zane Levy", "manager": "Summer Sewald", "office": "West", "won": [52, 41, 50, 18], "lost": [29, 27, 38, 6]}]};
+const ALL = "All", $ = id => document.getElementById(id);
+const [LATEST, PREVIOUS] = DATA.quarters;
+const sum = values => values.reduce((a, b) => a + b, 0);
+const num = n => n.toLocaleString("en-US");
+const pct = (part, whole) => (100 * part / whole).toFixed(1) + "%";
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+function svg(tag, attrs, text = "") {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  node.textContent = text;
+  return node;
+}
+function addTip(node, text) {
+  const tip = $("tip");
+  const show = (x, y) => {
+    tip.textContent = text; tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(x + 14, innerWidth - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(8, Math.min(y + 14, innerHeight - tip.offsetHeight - 8)) + "px";
+  };
+  const hide = () => { tip.hidden = true; };
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("aria-label", text);
+  node.addEventListener("pointermove", e => show(e.clientX, e.clientY));
+  node.addEventListener("focus", () => { const r = node.getBoundingClientRect(); show(r.left + r.width / 2, r.top + r.height / 2); });
+  node.addEventListener("pointerleave", hide);
+  node.addEventListener("blur", hide);
+}
+function setOptions(select, values) {
+  const keep = values.includes(select.value) ? select.value : ALL;
+  select.replaceChildren(...[ALL, ...values].map(v => el("option", { value: v, textContent: v })));
+  select.value = keep;
+}
+const unique = (rows, key) => [...new Set(rows.map(r => r[key]))].sort();
+
+function drawPie(won, lost) {
+  const pie = $("pie"), total = won + lost;
+  pie.replaceChildren();
+  pie.setAttribute("aria-label", total ? `Won ${pct(won, total)}, lost ${pct(lost, total)}` : "No closed deals");
+  let start = 0;
+  for (const [name, value, fill, ink] of [["Won", won, "var(--won)", "#fff"], ["Lost", lost, "var(--lost)", "var(--on-lost)"]]) {
+    if (!value) continue;
+    const share = value / total, end = start + share;
+    const point = (t, r) => [110 + r * Math.sin(2 * Math.PI * t), 110 - r * Math.cos(2 * Math.PI * t)];
+    const slice = share === 1 ? svg("circle", { cx: 110, cy: 110, r: 105 })
+      : svg("path", { d: `M110,110 L${point(start, 105)} A105,105 0 ${share > .5 ? 1 : 0} 1 ${point(end, 105)} Z` });
+    slice.style.fill = fill;
+    addTip(slice, `${num(value)} deals (${pct(value, total)})\n${name} in ${LATEST}`);
+    const [x, y] = share === 1 ? [110, 110] : point((start + end) / 2, 62);
+    const label = svg("text", { x, y }, pct(value, total));
+    label.style.fill = ink;
+    pie.append(slice, label);
+    start = end;
+  }
+  $("legend").replaceChildren(...[["Won", won, "--won"], ["Lost", lost, "--lost"]].map(([name, value, color]) => {
+    const key = el("i"); key.style.background = `var(${color})`;
+    return el("span", {}, key, `${name} (${num(value)})`);
+  }));
+}
+
+function render() {
+  $("tip").hidden = true;  // the mark it described may be gone
+  const office = $("office").value;
+  setOptions($("manager"), unique(DATA.agents.filter(a => office === ALL || a.office === office), "manager"));
+  const manager = $("manager").value;
+  const rows = DATA.agents
+    .filter(a => (office === ALL || a.office === office) && (manager === ALL || a.manager === manager))
+    .sort((a, b) => b.won[0] - a.won[0] || a.agent.localeCompare(b.agent));
+
+  const now = sum(rows.map(a => a.won[0])), before = sum(rows.map(a => a.won[1])), change = now - before;
+  const sign = change > 0 ? "+" : change < 0 ? "-" : "";
+  $("won").textContent = num(now);
+  $("delta").textContent = `${change > 0 ? "▲" : change < 0 ? "▼" : "■"} ${sign}${num(Math.abs(change))}`
+    + (before ? ` (${sign}${pct(Math.abs(change), before)})` : "");
+  $("delta").style.color = change > 0 ? "var(--good)" : change < 0 ? "var(--bad)" : "var(--muted)";
+  $("versus").textContent = `vs ${num(before)} in ${PREVIOUS}`;
+
+  drawPie(now, sum(rows.map(a => a.lost[0])));
+
+  const max = Math.max(1, ...rows.map(a => a.won[0]));
+  $("agents").replaceChildren(...rows.map(a => {
+    const bar = el("div", { className: "bar" });
+    bar.style.width = 100 * a.won[0] / max + "%";
+    const row = el("div", { className: "row" }, el("div", { className: "name", textContent: a.agent }),
+      el("div", { className: "track" }, bar, el("span", { textContent: a.won[0] })));
+    row.setAttribute("role", "img");
+    addTip(row, `${a.won[0]} won in ${LATEST}\n${a.won[1]} won in ${PREVIOUS}\n${a.agent}`);
+    return row;
+  }));
+
+  $("table").replaceChildren(
+    el("thead", {}, el("tr", {}, ...["Sales agent", ...DATA.quarters, "Total"].map(h => el("th", { scope: "col", textContent: h })))),
+    el("tbody", {}, ...rows.map(a => el("tr", {}, ...[a.agent, ...a.won, sum(a.won)].map(v => el("td", { textContent: v }))))));
+}
+
+$("latest").textContent = LATEST;
+setOptions($("office"), unique(DATA.agents, "office"));
+$("office").addEventListener("change", render);
+$("manager").addEventListener("change", render);
+render();
+</script>
+</body>
+</html>
